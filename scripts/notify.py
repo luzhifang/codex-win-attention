@@ -65,6 +65,25 @@ def find_tty():
     return ""
 
 
+def find_thread_name(session):
+    if not session:
+        return ""
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
+    name = ""
+    try:
+        with (home / "session_index.jsonl").open(encoding="utf-8", errors="replace") as index:
+            for line in index:
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(entry, dict) and entry.get("id") == session:
+                    name = clean(entry.get("thread_name"))
+    except OSError:
+        return ""
+    return name
+
+
 def convert_path(path, direction):
     return subprocess.check_output(["wslpath", direction, str(path)], encoding="utf-8").strip()
 
@@ -187,6 +206,7 @@ def dispatch(data, demo=False):
         "key": event + ":" + session, "project": project, "label": label,
         "summary": summarize(event, data), "glyph": glyph, "color": color,
         "progress": progress, "demo": "1" if demo else "0",
+        "thread_name": find_thread_name(data.get("session_id")),
     }
     if demo:
         show_card(payload, tty)

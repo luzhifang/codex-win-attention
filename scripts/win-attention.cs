@@ -51,7 +51,7 @@ static class W {
 
 class Alert {
   public string Id = Guid.NewGuid().ToString("N");
-  public string Key, Project, Label, Summary, Hint, Glyph, Probe;
+  public string Key, Project, Label, Summary, Hint, Glyph, Probe, ThreadName;
   public Color Color; public int Progress; public bool Demo;
   public DateTime Created = DateTime.Now;
   public IntPtr Wt = IntPtr.Zero; public AutomationElement Tab;
@@ -170,6 +170,7 @@ class Host {
     a.Project = G(d, "project"); a.Label = G(d, "label"); a.Summary = G(d, "summary"); a.Hint = G(d, "hint"); a.Glyph = G(d, "glyph");
     a.Key = G(d, "key") != "" ? G(d, "key") : a.Project;
     a.Probe = G(d, "probe"); a.Demo = G(d, "demo") == "1";
+    a.ThreadName = G(d, "thread_name");
     int.TryParse(G(d, "progress"), out a.Progress);
     try { a.Color = (Color)ColorConverter.ConvertFromString(G(d, "color")); } catch { a.Color = Color.FromRgb(0x60, 0xA5, 0xFA); }
 
@@ -183,14 +184,20 @@ class Host {
   void StartLocate(Alert a) {
     ThreadPool.QueueUserWorkItem(_ => {
       IntPtr hwnd = IntPtr.Zero; AutomationElement tab = null; bool sel = false;
-      int n = 0;
+      string how = "unresolved";
       if (a.Probe != "") {
+        int n = 0;
         try { Probe(a.Probe, out hwnd, out tab, out n); } catch { }
+        if (tab != null) how = "progress(" + n + ")";
+      }
+      if (tab == null && a.ThreadName != "") {
+        try { FindTabByTitle(a.ThreadName, out hwnd, out tab); } catch { }
+        if (tab != null) how = "title";
       }
       if (hwnd == IntPtr.Zero) {
         try { hwnd = SingleTerminalWindow(); } catch { }
+        if (hwnd != IntPtr.Zero) how = "single-window";
       }
-      string how = tab != null ? "progress(" + n + ")" : hwnd != IntPtr.Zero ? "single-window" : "unresolved";
       if (tab != null) { try { sel = ((SelectionItemPattern)tab.GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected; } catch { } }
       Log(string.Format("locate key={0} by={1} selected={2}", a.Key.Length > 8 ? a.Key.Substring(0, 8) : a.Key, how, sel));
       disp.BeginInvoke(new Action(() => OnLocated(a, hwnd, tab, sel)));
@@ -212,9 +219,7 @@ class Host {
   static List<Ring> ScanRings() {
     var list = new List<Ring>();
     var walker = TreeWalker.ControlViewWalker;
-    var wins = AutomationElement.RootElement.FindAll(TreeScope.Children,
-      new PropertyCondition(AutomationElement.ClassNameProperty, W.WtClass));
-    foreach (AutomationElement w in wins) {
+    foreach (AutomationElement w in TerminalWindows()) {
       foreach (AutomationElement r in w.FindAll(TreeScope.Descendants, RingCond)) {
         try {
           var t = walker.GetParent(r);
@@ -276,9 +281,48 @@ class Host {
     }
   }
 
-  static IntPtr SingleTerminalWindow() {
-    var windows = AutomationElement.RootElement.FindAll(TreeScope.Children,
+  static AutomationElementCollection TerminalWindows() {
+    return AutomationElement.RootElement.FindAll(TreeScope.Children,
       new PropertyCondition(AutomationElement.ClassNameProperty, W.WtClass));
+  }
+
+  static readonly PropertyCondition TabCond = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem);
+  static readonly string[] TitlePrefixes = { "[ ! ] Action Required", "[ . ] Action Required" };
+
+  static bool MatchesThreadTitle(string title, string threadName) {
+    if (string.IsNullOrWhiteSpace(title)) return false;
+    title = title.Trim();
+    foreach (var prefix in TitlePrefixes) {
+      if (!title.StartsWith(prefix + " ", StringComparison.Ordinal)) continue;
+      title = title.Substring(prefix.Length).TrimStart();
+      if (title.StartsWith("| ", StringComparison.Ordinal)) title = title.Substring(2);
+      break;
+    }
+    if (title.Length >= 2 && "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏".IndexOf(title[0]) >= 0 && title[1] == ' ')
+      title = title.Substring(2);
+    if (title == threadName) return true;
+    int separator = title.LastIndexOf(" | ", StringComparison.Ordinal);
+    return separator >= 0 && title.Substring(0, separator) == threadName;
+  }
+
+  static void FindTabByTitle(string threadName, out IntPtr hwnd, out AutomationElement tab) {
+    hwnd = IntPtr.Zero; tab = null;
+    IntPtr matchHwnd = IntPtr.Zero;
+    AutomationElement match = null;
+    foreach (AutomationElement window in TerminalWindows()) {
+      foreach (AutomationElement candidate in window.FindAll(TreeScope.Descendants, TabCond)) {
+        if (!MatchesThreadTitle(candidate.Current.Name, threadName)) continue;
+        if (match != null) return;
+        matchHwnd = new IntPtr(window.Current.NativeWindowHandle);
+        match = candidate;
+      }
+    }
+    if (matchHwnd == IntPtr.Zero) return;
+    hwnd = matchHwnd; tab = match;
+  }
+
+  static IntPtr SingleTerminalWindow() {
+    var windows = TerminalWindows();
     return windows.Count == 1 ? new IntPtr(windows[0].Current.NativeWindowHandle) : IntPtr.Zero;
   }
 

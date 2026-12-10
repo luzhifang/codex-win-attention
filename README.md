@@ -62,9 +62,10 @@ printf '%s\n' '{"hook_event_name":"PostCompact","cwd":"/tmp/中文项目","sessi
 
 - 每次事件由 `${PLUGIN_ROOT}` 下的 Hook 脚本读取 stdin JSON。脚本只向本机 Windows 进程传递截断后的 UTF-8 摘要和定位数据，其中可能包含会话回复的片段。插件不使用网络。
 - 定位时短暂为来源 TTY 写入 Windows Terminal 的 `OSC 9;4` 进度标记，再通过 UI Automation 找到它对应的标签页。进度圈可能闪一下。已有进度的数值会尽量恢复，UI Automation 未提供的警告或错误状态可能还原为普通进度。
-- 进度标记无法匹配时（例如 tmux 拦截转义序列，或 Hook 找不到 TUI 的 TTY），只有在系统中存在唯一 Windows Terminal 窗口时，才提供窗口级跳转。分屏环境按标签页定位，窗格级焦点取决于 Windows Terminal 暴露的控件。Windows 的前台切换规则也可能阻止激活。
+- 进度标记无法匹配时（例如 Codex 使用共享后台服务，或 tmux 拦截转义序列），插件按会话 ID 从当前 `CODEX_HOME` 的会话索引读取名称，并尝试匹配 Windows Terminal 标签页标题。标题含会话名称且只有一个匹配时，可以跳回对应标签页。可用 Codex 的 `/rename` 给会话设置简短且唯一的名称。
+- 会话没有名称、标题被覆盖或有多个匹配时，如果系统中只有一个 Windows Terminal 窗口，卡片提供窗口级跳转。分屏环境按标签页定位，窗格级焦点取决于 Windows Terminal 暴露的控件。Windows 的前台切换规则也可能阻止激活。
 - 用 `/hooks` 检查信任状态。启动失败时看插件数据目录中的 `notify.log`，编译失败再查看 Windows 端的 `%LOCALAPPDATA%\codex-win-attention\build.log`。
-- Windows 端 `%LOCALAPPDATA%\codex-win-attention\host.log` 记录 `progress(N)`（匹配到标签页）、`single-window`（只找到唯一窗口）、`unresolved`（未定位）及 `focus` 结果。宿主崩溃时查看同目录的 `error.log`。
+- Windows 端 `%LOCALAPPDATA%\codex-win-attention\host.log` 记录 `progress(N)`（进度标记匹配）、`title`（会话标题匹配）、`single-window`（只找到唯一窗口）、`unresolved`（未定位）及 `focus` 结果。宿主崩溃时查看同目录的 `error.log`。
 - 卡片由 WPF 窗口绘制，独立于 Windows 通知中心和系统勿扰设置。触发时不会播放提示音。
 
 WPF 卡片和标签页定位改编自 [claude-win-attention](https://github.com/luzhifang/claude-win-attention)，保留其 MIT 许可证。

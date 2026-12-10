@@ -1,0 +1,10 @@
+{
+  "name": "codex-win-attention",
+  "version": "0.1.0",
+  "description": "Silent, stackable Windows Terminal notifications for Codex CLI in WSL.",
+  "license": "MIT",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "Codex Win Attention"
+  }
+}
